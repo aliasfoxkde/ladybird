@@ -88,14 +88,48 @@ jobs:
             "The runner has python3 already: $((Get-Command python3).Source)."
           }
 
-          # The LLVM tools of the runner are newer than the ones the setup action would install.
-          $llvm = "C:\Program Files\LLVM\bin"
-          if (Test-Path (Join-Path $llvm "clang-cl.exe")) {
-            "$llvm" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-            "The LLVM tools of the runner are on the PATH."
+          # The LLVM tools of the runner are older than the ones Visual Studio ships, and the standard library
+          # of the newest Visual Studio refuses to be used with an old Clang. The build uses the newest Clang
+          # that is on the runner.
+          $candidates = @()
+          if ($env:llvmX64) {
+            $candidates += $env:llvmX64
+          }
+          $candidates += "C:\Program Files\LLVM\bin"
+          $candidates += "C:\Program Files (x86)\LLVM\bin"
+
+          $chosen = $null
+          $chosenVersion = -1
+          foreach ($directory in $candidates) {
+            $exe = Join-Path $directory "clang-cl.exe"
+            if (-not (Test-Path $exe)) {
+              continue
+            }
+            $output = (& $exe --version) -join " "
+            if ($output -match "clang version (\d+)\.(\d+)") {
+              $major = [int]$Matches[1]
+              $minor = [int]$Matches[2]
+              "The Clang of $directory is $major.$minor."
+              if ($major -gt $chosenVersion) {
+                $chosen = $directory
+                $chosenVersion = $major
+              }
+            }
+          }
+
+          if ($chosen) {
+            "$chosen" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            "The build uses the Clang of $chosen."
           }
           else {
             "The runner has no LLVM tools. The setup action installs them."
+          }
+
+          # The toolsets of Visual Studio that the runner has. The standard library of the newest one needs
+          # a Clang that is newer than the one the runner has.
+          $tools = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC"
+          if (Test-Path $tools) {
+            Get-ChildItem $tools -Directory | ForEach-Object { "The runner has the tools $($_.Name)." }
           }
 
       - name: Restore the vcpkg checkout
