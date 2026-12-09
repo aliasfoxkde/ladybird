@@ -52,21 +52,32 @@ jobs:
 
           $vcvars = Join-Path $installation "VC\Auxiliary\Build\vcvars64.bat"
           $environment = cmd /c "call `"$vcvars`" >nul && set"
+          $variables = @{}
           foreach ($line in $environment) {
             if ($line -match '^([^=]+)=(.*)$') {
+              $variables[$Matches[1]] = $Matches[2]
               "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             }
           }
           "The Visual C++ tools of $installation are on the PATH."
 
-          # Git for Windows has a program called link.exe in its usr/bin directory, and rustc looks the
-          # linker up by name. The linker of Visual Studio is used instead, by its full path.
-          if ($env:VCToolsInstallDir) {
-            $linker = Join-Path $env:VCToolsInstallDir "bin\Hostx64\x64\link.exe"
+          # Git for Windows has a program called link.exe in its usr/bin directory, and the shell of the
+          # build steps puts that directory before the tools of Visual Studio on the PATH. rustc looks the
+          # linker up by name, so it would find the program of Git for Windows instead. The linker of
+          # Visual Studio is used instead, by its full path.
+          $tools = $variables["VCToolsInstallDir"]
+          if ($tools) {
+            $linker = Join-Path $tools "bin\Hostx64\x64\link.exe"
             if (Test-Path $linker) {
               "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
               "The Rust crates are linked with $linker."
             }
+            else {
+              "There is no linker at $linker."
+            }
+          }
+          else {
+            "The environment of Visual Studio has no VCToolsInstallDir."
           }
 
       - name: Put python3 and the LLVM tools on the PATH
