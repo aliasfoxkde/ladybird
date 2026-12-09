@@ -1,26 +1,28 @@
 # The WebAssembly build
 
-Ladybird's core libraries can be compiled to WebAssembly, and run inside a page. This is what the
-build in `Meta/CMake/wasm` does.
+Ladybird's core libraries, and its HTML parser, can be compiled to WebAssembly, and run inside a
+page. This is what the build in `Meta/CMake/wasm` does. The page it publishes is a small browser:
+it loads a document, parses it with the HTML parser of the engine, and shows the tree the parser
+built.
 
 ## What it is, and what it is not
 
 The module of the build holds Ladybird's own libraries: its strings, its containers, its JSON
-parser, its text codecs. It is **not** the browser, and it is **not** the JavaScript runtime of the
-browser either.
+parser, its text codecs, and the HTML tokenizer and tree builder of the engine. The page in `Web/`
+is the browser around it.
 
-The JavaScript runtime cannot be compiled to WebAssembly for a browser, because it needs 64-bit
+The JavaScript runtime of the browser is **not** in this build, and cannot be. It needs 64-bit
 registers and instructions:
 
 - `Libraries/LibJS/Rust/build.rs` asserts that the pointer width of the target is 64, and fails
   the build otherwise.
-- `Libraries/LibJS/Flap/src/lib.rs` has backends for `x86_64` and `aarch64` only.
+- `Libraries/LibJS/Flap/src/lib.rs` has backends for `x86_64` and `aarch64` only. The bytecode of
+  the runtime is turned into native code by `flapc`, ahead of time.
 - The values of the runtime are NaN-boxed `u64`, which needs a 64-bit register to move.
 - There is no WebAssembly target with a 64-bit register in a browser, and Rust has no `wasm64`
   target at all. (`wasm32-unknown-emscripten` is a 32-bit target.)
 
-So the page that the build publishes is a small demonstration of Ladybird's libraries in a browser:
-it parses JSON with Ladybird's parser, and decodes text with Ladybird's text codecs.
+So the page parses HTML and shows the tree, and it does not run the scripts of a document.
 
 The libraries it compiles are:
 
@@ -28,10 +30,37 @@ The libraries it compiles are:
 |----------------|----------------------------------------------------|
 | `AK`           | The containers, the strings, and the formatting     |
 | `LibTextCodec` | The encodings of the text                           |
+| `libweb_html_tokenizer` | The HTML tokenizer and the HTML tree builder |
 
 The other libraries of the engine — `LibCore`, `LibGC`, `LibJS`, `LibUnicode`, `LibSyntax` — are
 not part of the build. `LibGC` and `LibJS` are Rust, and `LibJS` cannot be built for a browser at
 all, as above.
+
+## The HTML parser in the build
+
+The HTML parser of the engine is written in Rust, in `Libraries/LibWeb/HTML/Parser/Rust`. It
+depends on `AK` alone, so it compiles for a browser, and it is the same code that the browser of
+Ladybird runs.
+
+The parser is written against a host: it calls back into a `TreeHost`, a table of function
+pointers, which builds the DOM. The crate `libweb_wasm` supplies a small host of its own, in
+`Libraries/LibWeb/Wasm/Rust/src/dom.rs`, which builds a tree of nodes and remembers the quirks mode
+and the parse errors of the document.
+
+The crate exports one C function:
+
+```c
+char const* ladybird_wasm_parse_html(uint8_t const* html, size_t length, size_t* out_length);
+```
+
+It parses the bytes as UTF-8, and returns the JSON of the tree, with the length of it written to
+`out_length`. The JSON of a parse holds the quirks mode of the document, the parse errors, and the
+tree, which is a set of nodes with their names, their namespaces, their attributes, and their
+children.
+
+The tree builder stops when the host has to do something before it can go on, such as running a
+script or looking at the encoding of a document. The host of this build does neither, so every stop
+is resumed at once.
 
 ## The C API of the module
 
@@ -42,13 +71,38 @@ The module exports a small C API, which `Meta/CMake/wasm/main.cpp` holds:
 | `ladybird_wasm_version()`       | The name of the module                         |
 | `ladybird_wasm_json_parse(text, length)` | Parses JSON, and returns it as a JSON string |
 | `ladybird_wasm_text_decode(text, length, encoding)` | Decodes text into UTF-8 |
+| `ladybird_wasm_html_parse(text, length)` | Parses HTML, and returns the tree as JSON |
 | `ladybird_wasm_free(pointer)`   | Frees a string the module returned            |
 
 Every function that returns a string returns it as a JSON object with an `ok` member. A successful
 call has a `value` member, which is the result. A failed one has an `error` member, which is the
-message of the error.
+message of the error. The parse of HTML is the exception: it returns the tree itself, with an
+`ok` member, a `quirks_mode` member, and a `parse_errors` member.
 
 The bytes are counted, and not NUL-terminated, because the bytes of a text encoding may hold a NUL.
+
+The strings that the Rust part returns are in the buffer of the module, which the next call
+overwrites. The C API copies them into memory of the C allocator, which `ladybird_wasm_free()`
+frees. A Rust static library and the C library of Emscripten do not share an allocator.
+
+## The page
+
+The page is in `Web/`:
+
+| File           | What it holds                                     |
+|----------------|---------------------------------------------------|
+| `index.html`   | The chrome of the browser, the viewport, and the inspector |
+| `app.js`       | Loads the module, parses documents, and draws them |
+| `style.css`    | The look of the page                              |
+
+The address bar takes an address, which the page fetches, or HTML, which it parses as it is. The
+document is drawn with the tools of the browser, from the tree the parser of the engine built, so
+that the tree that is on the screen is the tree of the engine, and not the tree the browser of the
+page built for itself.
+
+The inspector beside the document holds the quirks mode of the document, the count of its nodes,
+the time the parse took, the errors of the parser, the outline of the tree, and the source of the
+document.
 
 ## Building it
 
@@ -92,7 +146,7 @@ const pointer = module._ladybird_wasm_json_parse(textPointer, textLength); // a 
 ```
 
 The script `Meta/CMake/wasm/verify.mjs` checks that the module loads, and that the functions the
-page calls work:
+page calls work. It parses a document, and checks the tree that came out of it:
 
 ```sh
 node Meta/CMake/wasm/verify.mjs Build/wasm
@@ -116,10 +170,13 @@ artifact.
 
 ## The limits of the build
 
+- **No JavaScript.** A document is parsed, and drawn, but its scripts do not run. The runtime of the
+  engine cannot be built for a browser, as above.
 - **No threads.** GitHub Pages cannot send the headers that a browser needs to share memory between
   threads, so the module is built without threads.
 - **No network.** The module has no sockets. A page that wants to load something loads it with
-  `fetch`, and hands the bytes to the module.
+  `fetch`, and hands the bytes to the module. The same-origin policy decides which documents the
+  page may fetch.
 - **No rendering.** The module does not draw. What it computes, the page draws, with the tools of
   the browser.
 - **32-bit pointers.** `wasm32-unknown-emscripten` has 32-bit pointers, so the libraries are built
