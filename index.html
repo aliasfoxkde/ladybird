@@ -3,64 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ladybird — WebAssembly</title>
+<title>Ladybird Web</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-    <h1>Ladybird <span>WebAssembly</span></h1>
-    <p class="status" id="status">Loading the module…</p>
+<header class="chrome">
+    <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="name">Ladybird</span>
+        <span class="edition">Web</span>
+    </div>
+
+    <nav class="navigation" aria-label="Navigation">
+        <button id="back" type="button" title="Back" aria-label="Back" disabled>&#x2039;</button>
+        <button id="forward" type="button" title="Forward" aria-label="Forward" disabled>&#x203a;</button>
+        <button id="reload" type="button" title="Reload" aria-label="Reload">&#x21BB;</button>
+    </nav>
+
+    <form class="address" id="address-form" role="search">
+        <input id="address" type="text" spellcheck="false" autocomplete="off"
+               aria-label="The address of the document, or the HTML of it" placeholder="An address, or HTML">
+        <button type="submit">Go</button>
+    </form>
 </header>
 
 <main>
-    <section class="panel">
-        <h2>JSON</h2>
-        <p class="hint">Ladybird's own JSON parser, compiled to WebAssembly, parsing the text below.</p>
-        <textarea id="json-source" spellcheck="false" autocomplete="off" aria-label="JSON to parse"></textarea>
-        <div class="actions">
-            <button id="json-run" type="button" disabled>Parse</button>
+    <section class="viewport" aria-label="The document">
+        <article id="page" class="page"></article>
+        <p id="page-message" class="page-message"></p>
+    </section>
+
+    <aside class="inspector" aria-label="The tree the parser built">
+        <div class="inspector-header">
+            <h2>Parser</h2>
+            <dl class="facts">
+                <div><dt>Quirks mode</dt><dd id="quirks">—</dd></div>
+                <div><dt>Nodes</dt><dd id="node-count">—</dd></div>
+                <div><dt>Parse time</dt><dd id="parse-time">—</dd></div>
+            </dl>
         </div>
-    </section>
 
-    <section class="panel">
-        <h2>Result</h2>
-        <pre id="json-output" aria-live="polite"></pre>
-    </section>
-
-    <section class="panel">
-        <h2>Text</h2>
-        <p class="hint">The bytes of the text, as hexadecimal, and the encoding they are in. Ladybird's own
-            text codecs decode them into UTF-8.</p>
-        <textarea id="bytes-source" spellcheck="false" autocomplete="off" aria-label="The bytes of the text"></textarea>
-        <div class="actions">
-            <label class="hint" for="bytes-encoding">Encoding</label>
-            <select id="bytes-encoding" aria-label="The encoding of the text">
-                <option value="utf-8">utf-8</option>
-                <option value="utf-16le">utf-16le</option>
-                <option value="utf-16be">utf-16be</option>
-                <option value="iso-8859-1">iso-8859-1</option>
-                <option value="windows-1252">windows-1252</option>
-                <option value="shift_jis">shift_jis</option>
-                <option value="euc-jp">euc-jp</option>
-                <option value="gbk">gbk</option>
-                <option value="big5">big5</option>
-                <option value="koi8-r">koi8-r</option>
-            </select>
-            <button id="bytes-run" type="button" disabled>Decode</button>
+        <div id="errors" class="errors" hidden>
+            <h3>Parse errors</h3>
+            <ul id="error-list"></ul>
         </div>
-    </section>
 
-    <section class="panel">
-        <h2>Decoded</h2>
-        <pre id="bytes-output" aria-live="polite"></pre>
-    </section>
+        <div id="tree" class="tree"></div>
+
+        <div class="source">
+            <details>
+                <summary>Source</summary>
+                <pre id="source"></pre>
+            </details>
+        </div>
+    </aside>
 </main>
 
 <footer>
-    <p>This is a build of Ladybird's core libraries, not of the browser: the JavaScript runtime of the
-       browser needs 64-bit registers and instructions, which a WebAssembly module in a browser does not
-       have yet. The <a href="https://ladybird.org">browser</a> is a different program that uses the
-       same libraries.</p>
+    <p id="status">Loading the module…</p>
+    <p class="note">This page runs Ladybird's own HTML parser, compiled to WebAssembly. It parses the
+       document into the tree the engine's parser builds, and shows that tree. The JavaScript runtime of
+       the browser is not in this build: its interpreter is native code, and a WebAssembly module in a
+       browser has no 64-bit registers. See
+       <a href="https://github.com/aliasfoxkde/ladybird/blob/master/Documentation/WebAssemblyBuild.md">Documentation/WebAssemblyBuild.md</a>.</p>
 </footer>
 
 <script src="ladybird-wasm.js"></script>
