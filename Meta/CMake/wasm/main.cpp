@@ -11,6 +11,9 @@
 // 64-bit registers and instructions, which a WebAssembly module in a browser does not have yet. See
 // Documentation/WebAssemblyBuild.md.
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include <AK/ByteString.h>
 #include <AK/Format.h>
 #include <AK/JsonParser.h>
@@ -75,6 +78,9 @@ static char const* return_error(StringView message)
 
 } // namespace
 
+// The HTML parser of the engine, which is in the Rust crate of the module.
+extern "C" char const* ladybird_wasm_parse_html(uint8_t const* html, size_t length, size_t* out_length);
+
 extern "C" {
 
 // The version of the module, which the page shows.
@@ -119,10 +125,29 @@ EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_text_decode(char const* text, siz
     return return_ok(text_out);
 }
 
+// Parses the HTML in `text`, which is `length` bytes of UTF-8, with the HTML parser of the engine, and
+// returns the tree it built.
+//
+// The result is a JSON object with an "ok" member, which tells whether the parsing succeeded. A
+// successful parsing has a "document" member, which is the tree the parser built, a "quirks_mode"
+// member, which is the quirks mode of the document, and a "parse_errors" member, which is what the
+// parser complained about.
+EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_html_parse(char const* text, size_t length)
+{
+    size_t json_length = 0;
+    auto const* json = ladybird_wasm_parse_html(reinterpret_cast<uint8_t const*>(text), length, &json_length);
+
+    // The page frees the string with ladybird_wasm_free().
+    auto* bytes = static_cast<char*>(calloc(1, json_length + 1));
+    if (!bytes)
+        return nullptr;
+    memcpy(bytes, json, json_length);
+    return bytes;
+}
+
 // Frees a string that the module returned.
 EMSCRIPTEN_KEEPALIVE void ladybird_wasm_free(char* pointer)
 {
     free(pointer);
 }
-
 }

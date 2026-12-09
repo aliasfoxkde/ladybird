@@ -2317,6 +2317,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "libweb_wasm"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libweb_html_tokenizer",
+]
+
+[[package]]
 name = "libwebcommon_rust"
 version = "0.1.0"
 dependencies = [

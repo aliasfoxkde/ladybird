@@ -1,19 +1,68 @@
-// The page of the WebAssembly build of Ladybird's core libraries. It loads the module the build
-// produces and calls its C API.
+// Ladybird Web: a browser in the browser.
+//
+// The page loads the WebAssembly module of the engine, and uses the HTML parser of the engine in it to
+// parse documents into the tree that the parser builds. The tree is shown as a document, and as the
+// outline the inspector holds.
 
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
+
+const SAMPLE_DOCUMENT = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Ladybird, in a browser</title>
+</head>
+<body>
+    <h1>Ladybird, in a browser</h1>
+    <p>This document was parsed by the HTML parser of the engine, compiled to WebAssembly. The tree
+       below is the one the parser built, and it is not the tree the browser of this page built.</p>
+    <h2>What the parser does</h2>
+    <ul>
+        <li>It inserts the elements a document leaves out, such as the <code>tbody</code> of a table.</li>
+        <li>It closes the elements that are left open, such as the <code>p</code> of the paragraph above.</li>
+        <li>It reads the character references, such as &amp;amp; and &amp;#x1f600;.</li>
+    </ul>
+    <h2>A table, without a body</h2>
+    <table>
+        <tr><td>one</td><td>two</td></tr>
+        <tr><td>three</td><td>four</td></tr>
+    </table>
+    <p>An unclosed paragraph, and a stray end tag:
+    <p>text of the second paragraph</p>
+    </span>
+    <!-- A comment, which the tree holds as well. -->
+    <blockquote cite="https://ladybird.org">
+        <p>A quote, with an entity in it: &lt;not a tag&gt;.</p>
+    </blockquote>
+</body>
+</html>
+`;
+
+const addressForm = document.getElementById("address-form");
+const addressInput = document.getElementById("address");
+const backButton = document.getElementById("back");
+const forwardButton = document.getElementById("forward");
+const reloadButton = document.getElementById("reload");
+const page = document.getElementById("page");
+const pageMessage = document.getElementById("page-message");
+const quirks = document.getElementById("quirks");
+const nodeCount = document.getElementById("node-count");
+const parseTime = document.getElementById("parse-time");
+const errors = document.getElementById("errors");
+const errorList = document.getElementById("error-list");
+const tree = document.getElementById("tree");
+const source = document.getElementById("source");
 const status = document.getElementById("status");
-const jsonSource = document.getElementById("json-source");
-const jsonOutput = document.getElementById("json-output");
-const jsonRun = document.getElementById("json-run");
-const bytesSource = document.getElementById("bytes-source");
-const bytesEncoding = document.getElementById("bytes-encoding");
-const bytesOutput = document.getElementById("bytes-output");
-const bytesRun = document.getElementById("bytes-run");
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 let module_ = null;
+
+// The documents that were loaded, and where in them the browser is.
+const history_ = [];
+let historyIndex = -1;
 
 // Writes bytes into the memory of the module, and returns the address of them.
 function writeBytes(bytes) {
@@ -33,29 +82,100 @@ function readString(pointer) {
     return decoder.decode(module_.HEAPU8.subarray(pointer, end));
 }
 
-// Calls a function of the module with the given arguments, and returns the JSON it returned. The
-// addresses are freed afterwards, and the counts of bytes are not.
-function call(name, arguments_, addresses) {
-    const resultPointer = module_[`_${name}`](...arguments_);
+// Parses HTML with the HTML parser of the engine, and returns the tree it built.
+function parseHtml(text) {
+    const bytes = encoder.encode(text);
+    const address = writeBytes(bytes);
+    const resultPointer = module_._ladybird_wasm_html_parse(address, bytes.length);
     const result = JSON.parse(readString(resultPointer));
     module_._ladybird_wasm_free(resultPointer);
-    for (const address of addresses)
-        module_._free(address);
+    module_._free(address);
     return result;
 }
 
-// The text is a count of bytes, and a NUL-terminated string.
-function parseJson(text) {
-    const bytes = encoder.encode(text);
-    const address = writeBytes(bytes);
-    return call("ladybird_wasm_json_parse", [address, bytes.length], [address]);
+// The element of a node of the tree, for the namespaces that have one.
+function createElement(node) {
+    if (node.namespace === "svg")
+        return document.createElementNS(SVG_NAMESPACE, node.name);
+    if (node.namespace === "mathml")
+        return document.createElementNS(MATHML_NAMESPACE, node.name);
+    return document.createElement(node.name);
 }
 
-// The bytes are a count of bytes, and the encoding is a NUL-terminated string.
-function decodeText(bytes, encoding) {
-    const address = writeBytes(bytes);
-    const encodingAddress = writeBytes(encoder.encode(encoding));
-    return call("ladybird_wasm_text_decode", [address, bytes.length, encodingAddress], [address, encodingAddress]);
+// Builds the document of a node of the tree, with the elements of the browser of this page.
+function renderNode(node) {
+    switch (node.type) {
+    case "document": {
+        const fragment = document.createDocumentFragment();
+        for (const child of node.children)
+            fragment.append(renderNode(child));
+        return fragment;
+    }
+    case "element": {
+        const element = createElement(node);
+        for (const attribute of node.attributes)
+            element.setAttribute(attribute.name, attribute.value);
+        for (const child of node.children)
+            element.append(renderNode(child));
+        return element;
+    }
+    case "text":
+        return document.createTextNode(node.text);
+    case "comment":
+        return document.createComment(node.text);
+    case "doctype":
+        return document.createComment(`doctype ${node.name}`);
+    default:
+        return document.createTextNode("");
+    }
+}
+
+// The number of the nodes of a tree, and of the elements among them.
+function countNodes(node) {
+    let total = 1;
+    let elements = 0;
+    if (node.type === "element")
+        ++elements;
+    for (const child of node.children) {
+        const counts = countNodes(child);
+        total += counts.total;
+        elements += counts.elements;
+    }
+    return { total, elements };
+}
+
+// The outline of a node of the tree, for the inspector.
+function buildTreeNode(node) {
+    if (node.type === "text" || node.type === "comment") {
+        const span = document.createElement("span");
+        span.className = node.type === "text" ? "text-node" : "comment-node";
+        span.textContent = node.type === "text" ? node.text : `<!-- ${node.text} -->`;
+        return span;
+    }
+
+    const details = document.createElement("details");
+    if (node.type === "element")
+        details.open = true;
+    const summary = document.createElement("summary");
+
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = node.type === "element" ? `<${node.name}>` : node.type;
+    summary.append(tag);
+
+    if (node.type === "element") {
+        for (const attribute of node.attributes) {
+            const attribute_ = document.createElement("span");
+            attribute_.className = "attr";
+            attribute_.textContent = ` ${attribute.name}="${attribute.value}"`;
+            summary.append(attribute_);
+        }
+    }
+
+    details.append(summary);
+    for (const child of node.children)
+        details.append(buildTreeNode(child));
+    return details;
 }
 
 function report(message, isError) {
@@ -63,42 +183,126 @@ function report(message, isError) {
     status.classList.toggle("error", Boolean(isError));
 }
 
-function show(element, result) {
-    if (result.ok) {
-        element.classList.remove("error");
-        element.textContent = result.value;
-    } else {
-        element.classList.add("error");
-        element.textContent = result.error;
+function showMessage(message, isError) {
+    pageMessage.textContent = message;
+    pageMessage.classList.toggle("error", Boolean(isError));
+}
+
+// Shows the tree of a parse.
+function showParse(result, elapsed, documentText) {
+    page.replaceChildren(renderNode(result.document));
+
+    quirks.textContent = result.quirks_mode;
+    const counts = countNodes(result.document);
+    nodeCount.textContent = `${counts.total} (${counts.elements} elements)`;
+    parseTime.textContent = `${elapsed.toFixed(1)} ms`;
+
+    errorList.replaceChildren();
+    for (const error of result.parse_errors) {
+        const item = document.createElement("li");
+        item.textContent = error;
+        errorList.append(item);
     }
+    errors.hidden = result.parse_errors.length === 0;
+
+    tree.replaceChildren(buildTreeNode(result.document));
+    source.textContent = documentText;
 }
 
-function onParseJson() {
-    show(jsonOutput, parseJson(jsonSource.value));
-}
+// Parses a document and shows it, and records it in the history of the browser.
+function load(text, name) {
+    const start = performance.now();
+    const result = parseHtml(text);
+    const elapsed = performance.now() - start;
 
-function onDecodeText() {
-    // The input is the bytes of the text, as hexadecimal, so that bytes which are not text may be
-    // given as well.
-    const text = bytesSource.value.replace(/[\s,]+/g, "");
-    if (text.length % 2 !== 0) {
-        bytesOutput.classList.add("error");
-        bytesOutput.textContent = "The bytes must come in pairs, as hexadecimal digits.";
+    if (!result.ok) {
+        showMessage(`The parser failed: ${result.error}`, true);
         return;
     }
 
-    const bytes = new Uint8Array(text.length / 2);
-    for (let i = 0; i < bytes.length; ++i) {
-        const pair = text.slice(i * 2, i * 2 + 2);
-        if (!/^[0-9a-fA-F]{2}$/.test(pair)) {
-            bytesOutput.classList.add("error");
-            bytesOutput.textContent = `"${pair}" is not a pair of hexadecimal digits.`;
-            return;
-        }
-        bytes[i] = parseInt(pair, 16);
+    showParse(result, elapsed, text);
+    showMessage("");
+    report(`Parsed ${name}`);
+
+    history_.splice(historyIndex + 1);
+    history_.push({ text, name });
+    historyIndex = history_.length - 1;
+    updateNavigation();
+}
+
+function updateNavigation() {
+    backButton.disabled = historyIndex <= 0;
+    forwardButton.disabled = historyIndex >= history_.length - 1;
+}
+
+// Whether a string is the address of a document.
+function isAddress(value) {
+    return /^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("//") || value.startsWith("/");
+}
+
+// Loads the document at an address.
+async function loadAddress(value) {
+    let url;
+    try {
+        url = new URL(value, window.location.href);
+    } catch {
+        showMessage(`"${value}" is not an address.`, true);
+        return;
     }
 
-    show(bytesOutput, decodeText(bytes, bytesEncoding.value));
+    showMessage(`Loading ${url.href}…`);
+    let text;
+    try {
+        const response = await fetch(url.href);
+        if (!response.ok) {
+            showMessage(`The server answered ${response.status} ${response.statusText}.`, true);
+            return;
+        }
+        text = await response.text();
+    } catch (error) {
+        showMessage(`The document could not be fetched: ${error.message}. A page may only fetch a document
+            that allows it, which is what the same-origin policy decides.`, true);
+        return;
+    }
+
+    addressInput.value = url.href;
+    load(text, url.href);
+}
+
+function onSubmit(event) {
+    event.preventDefault();
+    const value = addressInput.value.trim();
+    if (!value)
+        return;
+    if (value.startsWith("<"))
+        load(value, "the document in the address bar");
+    else
+        loadAddress(value);
+}
+
+function goBack() {
+    if (historyIndex <= 0)
+        return;
+    --historyIndex;
+    const entry = history_[historyIndex];
+    addressInput.value = entry.name;
+    load(entry.text, entry.name);
+    // The load above records the document again, so the history is put back the way it was.
+    history_.pop();
+    historyIndex = history_.length - 1;
+    updateNavigation();
+}
+
+function goForward() {
+    if (historyIndex >= history_.length - 1)
+        return;
+    ++historyIndex;
+    const entry = history_[historyIndex];
+    addressInput.value = entry.name;
+    load(entry.text, entry.name);
+    history_.pop();
+    historyIndex = history_.length - 1;
+    updateNavigation();
 }
 
 async function main() {
@@ -106,19 +310,22 @@ async function main() {
         module_ = await createLadybirdModule();
     } catch (error) {
         report(`The module did not load: ${error}`, true);
+        showMessage("The module of the engine did not load, so there is nothing to show.", true);
         return;
     }
 
-    report(readString(module_._ladybird_wasm_version()));
-    jsonRun.disabled = false;
-    bytesRun.disabled = false;
+    report(`Ladybird ${readString(module_._ladybird_wasm_version())}`);
 
-    jsonSource.value = '{"browser": "Ladybird", "wasm": true}';
-    bytesSource.value = "48 00 69 00";
-    bytesEncoding.value = "utf-16le";
+    addressForm.addEventListener("submit", onSubmit);
+    backButton.addEventListener("click", goBack);
+    forwardButton.addEventListener("click", goForward);
+    reloadButton.addEventListener("click", () => {
+        if (historyIndex >= 0)
+            load(history_[historyIndex].text, history_[historyIndex].name);
+    });
 
-    jsonRun.addEventListener("click", onParseJson);
-    bytesRun.addEventListener("click", onDecodeText);
+    addressInput.value = "the sample document";
+    load(SAMPLE_DOCUMENT, "the sample document");
 }
 
 main();

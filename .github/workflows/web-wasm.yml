@@ -1,6 +1,7 @@
 name: WebAssembly Build
 
-# Builds the core libraries of the engine for WebAssembly, and makes the page that runs them.
+# Builds the libraries of the engine for WebAssembly, and makes the page that runs them. The page runs the
+# HTML parser of the engine, and shows the tree it builds.
 
 on:
   workflow_dispatch:
@@ -12,6 +13,8 @@ on:
       - 'Meta/CMake/vcpkg/overlay-ports/mimalloc/**'
       - 'AK/**'
       - 'Libraries/LibTextCodec/**'
+      - 'Libraries/LibWeb/HTML/Parser/Rust/**'
+      - 'Libraries/LibWeb/Wasm/**'
       - 'Web/**'
       - 'Documentation/WebAssemblyBuild.md'
       - '.github/workflows/web-wasm.yml'

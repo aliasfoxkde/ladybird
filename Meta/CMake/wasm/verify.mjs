@@ -97,6 +97,38 @@ check('the decoded single-byte text is right', decodedLatin1.value === 'Héi', J
 const unknown = decodeText(encoder.encode('Hi'), 'no-such-encoding');
 check('the module rejects an encoding it does not have', unknown.ok === false, JSON.stringify(unknown));
 
+// The HTML is a count of bytes.
+function parseHtml(text) {
+    const bytes = encoder.encode(text);
+    const address = writeBytes(bytes);
+    return call('ladybird_wasm_html_parse', [address, bytes.length], [address]);
+}
+
+// The names of the elements of a tree, and the text of its text nodes.
+function walk(node, names, texts) {
+    if (node.type === 'element')
+        names.push(node.name);
+    if (node.type === 'text')
+        texts.push(node.text);
+    for (const child of node.children)
+        walk(child, names, texts);
+}
+
+const html = parseHtml('<!DOCTYPE html><html><head><title>A title</title></head><body><p>one<p>two<table><tr><td>cell</table></body></html>');
+check('the module parses HTML', html.ok === true, JSON.stringify(html).slice(0, 200));
+check('the document has no quirks', html.quirks_mode === 'no', html.quirks_mode);
+
+const names = [];
+const texts = [];
+walk(html.document, names, texts);
+check('the tree holds the elements of the document', names.includes('html') && names.includes('head') && names.includes('body'), names.join(','));
+check('the tree holds the title of the document', texts.some(text => text.includes('A title')), texts.join('|'));
+check('the parser closes the paragraphs of the document', texts.includes('one') && texts.includes('two'), texts.join('|'));
+check('the parser adds the body of the table', names.includes('tbody'), names.join(','));
+
+const empty = parseHtml('');
+check('the module parses an empty document', empty.ok === true, JSON.stringify(empty).slice(0, 200));
+
 if (failures > 0) {
     console.error(`${failures} check(s) failed.`);
     process.exit(1);

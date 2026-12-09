@@ -60,18 +60,24 @@ include_directories(${CMAKE_BINARY_DIR}/Libraries)
 add_subdirectory("${LADYBIRD_SOURCE_DIR}/AK" AK)
 add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibTextCodec" LibTextCodec)
 
+# The HTML parser of the engine, which the page runs to parse the documents it shows. The crate holds
+# the DOM the parser builds into and the C API of it.
+import_rust_crate(MANIFEST_PATH ../../../Libraries/LibWeb/Wasm/Rust/Cargo.toml CRATE_NAME libweb_wasm)
+
 # The module the page loads. Its exports are the C API of main.cpp.
 #
 # emmalloc.cpp is the allocator that mimalloc uses on Emscripten, which the release of mimalloc that the repository
 # builds does not have.
 add_executable(ladybird-wasm main.cpp emmalloc.cpp)
-target_link_libraries(ladybird-wasm PRIVATE LibTextCodec AK)
+target_link_libraries(ladybird-wasm PRIVATE LibTextCodec AK libweb_wasm)
+add_dependencies(ladybird-wasm libweb_wasm-build)
 target_include_directories(ladybird-wasm PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 
 set(LADYBIRD_WASM_EXPORTS
     "_ladybird_wasm_version"
     "_ladybird_wasm_json_parse"
     "_ladybird_wasm_text_decode"
+    "_ladybird_wasm_html_parse"
     "_ladybird_wasm_free"
     "_malloc"
     "_free"

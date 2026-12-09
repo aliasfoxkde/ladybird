@@ -1,0 +1,14 @@
+[package]
+name = "libweb_wasm"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+ak = { path = "../../../../AK/Rust" }
+libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
+
+[lints]
+workspace = true
