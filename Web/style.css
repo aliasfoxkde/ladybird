@@ -66,7 +66,7 @@ body {
 }
 
 .brand .edition {
-    font-size: 0.75rem;
+    font-size: 0.8rem;
     text-transform: uppercase;
     letter-spacing: 0.09em;
     color: var(--text-dim);
@@ -227,7 +227,7 @@ main {
 }
 
 .facts dt {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.07em;
     color: var(--text-dim);
@@ -246,7 +246,7 @@ main {
 
 .errors h3 {
     margin: 0 0 0.35rem;
-    font-size: 0.75rem;
+    font-size: 0.8rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--error);
@@ -300,14 +300,14 @@ main {
     border-radius: 0.4rem;
     max-height: 16rem;
     overflow: auto;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 
 .source summary {
     cursor: pointer;
-    font-size: 0.75rem;
+    font-size: 0.8rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--text-dim);
@@ -327,7 +327,7 @@ footer p {
 
 footer .note {
     margin-top: 0.25rem;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
 }
 
 footer a {
