@@ -17,7 +17,6 @@ mod rust_demangle;
 mod rust_panic;
 
 mod dom;
-mod known_names;
 
 use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::parser::{RunResult, TreeConstruction};
@@ -121,7 +120,6 @@ pub fn parse_html_json(html: &str) -> String {
 
 /// Parses HTML, the way the browser of the engine does, and returns the tree it built.
 pub fn parse_html(html: &str) -> dom::ParseResult {
-    known_names::init_known_names();
     dom::begin_parse();
 
     let code_units: Vec<u16> = html.encode_utf16().collect();

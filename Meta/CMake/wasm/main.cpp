@@ -81,6 +81,9 @@ static char const* return_error(StringView message)
 // The HTML parser of the engine, which is in the Rust crate of the module.
 extern "C" char const* ladybird_wasm_parse_html(uint8_t const* html, size_t length, size_t* out_length);
 
+// The identities of the names the HTML parser knows, which are in the file the build writes.
+extern "C" void ladybird_wasm_init_known_names();
+
 extern "C" {
 
 // The version of the module, which the page shows.
@@ -134,6 +137,10 @@ EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_text_decode(char const* text, siz
 // parser complained about.
 EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_html_parse(char const* text, size_t length)
 {
+    // The parser reads the names it knows from the symbols of the build, which have to hold the
+    // identities of the names before the parser looks at them.
+    ladybird_wasm_init_known_names();
+
     size_t json_length = 0;
     auto const* json = ladybird_wasm_parse_html(reinterpret_cast<uint8_t const*>(text), length, &json_length);
 

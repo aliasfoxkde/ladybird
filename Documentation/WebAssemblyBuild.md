@@ -62,6 +62,21 @@ The tree builder stops when the host has to do something before it can go on, su
 script or looking at the encoding of a document. The host of this build does neither, so every stop
 is resumed at once.
 
+### The names the parser knows
+
+The parser tells the names of the elements and of the attributes apart by the identity of the fly
+string that holds them, and not by their text. The browser of the engine defines a symbol for every
+name it knows, such as `ladybird_html_tag_name_html`, which holds that identity, and the parser
+reads those symbols. This build has no browser, so the symbols are written by the build itself:
+`Meta/CMake/wasm/CMakeLists.txt` reads the headers of the engine that hold the names, which are
+`Libraries/LibWeb/HTML/TagNames.h`, `Libraries/LibWeb/HTML/AttributeNames.h`,
+`Libraries/LibWeb/SVG/TagNames.h` and `Libraries/LibWeb/MathML/TagNames.h`, and writes a C++ file
+that defines the symbols.
+
+The identities are the ones AK's fly string table gives the names, because both the C++ of the
+module and the Rust of the parser ask the same table for them. They are filled in the first time a
+document is parsed, and not before, because the table has to be ready before it can hold a name.
+
 ## The C API of the module
 
 The module exports a small C API, which `Meta/CMake/wasm/main.cpp` holds:
