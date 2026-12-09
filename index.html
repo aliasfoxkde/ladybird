@@ -1,2 +1,69 @@
 <!DOCTYPE html>
-<html><body>test</body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ladybird — WebAssembly</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+    <h1>Ladybird <span>WebAssembly</span></h1>
+    <p class="status" id="status">Loading the module…</p>
+</header>
+
+<main>
+    <section class="panel">
+        <h2>JSON</h2>
+        <p class="hint">Ladybird's own JSON parser, compiled to WebAssembly, parsing the text below.</p>
+        <textarea id="json-source" spellcheck="false" autocomplete="off" aria-label="JSON to parse"></textarea>
+        <div class="actions">
+            <button id="json-run" type="button" disabled>Parse</button>
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Result</h2>
+        <pre id="json-output" aria-live="polite"></pre>
+    </section>
+
+    <section class="panel">
+        <h2>Text</h2>
+        <p class="hint">The bytes of the text, as hexadecimal, and the encoding they are in. Ladybird's own
+            text codecs decode them into UTF-8.</p>
+        <textarea id="bytes-source" spellcheck="false" autocomplete="off" aria-label="The bytes of the text"></textarea>
+        <div class="actions">
+            <label class="hint" for="bytes-encoding">Encoding</label>
+            <select id="bytes-encoding" aria-label="The encoding of the text">
+                <option value="utf-8">utf-8</option>
+                <option value="utf-16le">utf-16le</option>
+                <option value="utf-16be">utf-16be</option>
+                <option value="iso-8859-1">iso-8859-1</option>
+                <option value="windows-1252">windows-1252</option>
+                <option value="shift_jis">shift_jis</option>
+                <option value="euc-jp">euc-jp</option>
+                <option value="gbk">gbk</option>
+                <option value="big5">big5</option>
+                <option value="koi8-r">koi8-r</option>
+            </select>
+            <button id="bytes-run" type="button" disabled>Decode</button>
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Decoded</h2>
+        <pre id="bytes-output" aria-live="polite"></pre>
+    </section>
+</main>
+
+<footer>
+    <p>This is a build of Ladybird's core libraries, not of the browser: the JavaScript runtime of the
+       browser needs 64-bit registers and instructions, which a WebAssembly module in a browser does not
+       have yet. The <a href="https://ladybird.org">browser</a> is a different program that uses the
+       same libraries.</p>
+</footer>
+
+<script src="ladybird-wasm.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
