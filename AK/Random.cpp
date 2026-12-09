@@ -18,6 +18,10 @@
 #    include <AK/Windows.h>
 #endif
 
+#if defined(AK_OS_EMSCRIPTEN)
+#    include <unistd.h>
+#endif
+
 static inline ErrorOr<void> csprng(void* const buf, size_t size)
 {
     // We shouldn't use OpenSSL's RAND_bytes function here, because we want to avoid adding dependencies to AK.
@@ -43,6 +47,16 @@ static inline ErrorOr<void> csprng(void* const buf, size_t size)
 #elif defined(AK_OS_WINDOWS)
     // Documented to always return TRUE
     g_system.ProcessPrng((PBYTE)buf, size);
+#elif defined(AK_OS_EMSCRIPTEN)
+    // Emscripten's libc has getentropy(), which draws from the browser's crypto.getRandomValues().
+    // It takes at most 256 bytes at a time.
+    size_t offset = 0;
+    while (offset < size) {
+        size_t const chunk = size - offset > 256 ? 256 : size - offset;
+        if (getentropy(static_cast<char*>(buf) + offset, chunk) != 0)
+            return Error::from_errno(errno);
+        offset += chunk;
+    }
 #else
     static_assert(false, "This build target doesn't have a valid CSPRNG interface specified in AK/Random.cpp.");
 #endif

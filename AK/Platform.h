@@ -83,6 +83,10 @@
 #    define AK_OS_SERENITY
 #endif
 
+#if defined(__EMSCRIPTEN__)
+#    define AK_OS_EMSCRIPTEN
+#endif
+
 #if defined(__linux__)
 #    define AK_OS_LINUX
 #endif

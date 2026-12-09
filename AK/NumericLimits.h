@@ -146,6 +146,7 @@ struct NumericLimits<long double> {
     static constexpr size_t max_exponent10() { return __LDBL_MAX_10_EXP__; }
 };
 
+#if defined(__FLT16_MANT_DIG__)
 template<>
 struct NumericLimits<f16> {
     static constexpr f16 lowest() { return -__FLT16_MAX__; }
@@ -156,6 +157,7 @@ struct NumericLimits<f16> {
     static constexpr bool is_signed() { return true; }
     static constexpr size_t digits() { return __FLT16_MANT_DIG__; }
 };
+#endif
 
 }
 

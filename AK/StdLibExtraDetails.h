@@ -374,8 +374,10 @@ template<>
 inline constexpr bool __IsFloatingPoint<double> = true;
 template<>
 inline constexpr bool __IsFloatingPoint<long double> = true;
+#if defined(__FLT16_MANT_DIG__)
 template<>
 inline constexpr bool __IsFloatingPoint<f16> = true;
+#endif
 
 template<typename T>
 inline constexpr bool IsFloatingPoint = __IsFloatingPoint<RemoveCV<T>>;

@@ -919,12 +919,14 @@ ErrorOr<void> Formatter<long double>::format(FormatBuilder& builder, long double
     return format_floating_point(builder, *this, value);
 }
 
+#if defined(__FLT16_MANT_DIG__)
 ErrorOr<void> Formatter<f16>::format(FormatBuilder& builder, f16 value)
 {
     // FIXME: Create a proper put_f16() implementation
     Formatter<double> formatter { *this };
     return TRY(formatter.format(builder, static_cast<double>(value)));
 }
+#endif
 
 ErrorOr<void> Formatter<double>::format(FormatBuilder& builder, double value)
 {
@@ -1177,16 +1179,21 @@ void vdbg(StringView fmtstr, TypeErasedFormatParams& params, bool newline)
             auto thread_id = ThreadID::current();
 
             if (thread_id.is_valid() && thread_id != s_main_thread_id) {
-                char thread_name[16];
-#if defined(AK_OS_WINDOWS)
-                auto thread_name_result = get_current_thread_description(thread_name, sizeof(thread_name));
+#if defined(AK_OS_EMSCRIPTEN)
+                // Emscripten has no threads of its own without shared memory, so it has no names for them either.
+                builder.append(" Thread"sv);
 #else
+                char thread_name[16];
+#    if defined(AK_OS_WINDOWS)
+                auto thread_name_result = get_current_thread_description(thread_name, sizeof(thread_name));
+#    else
                 auto thread_name_result = pthread_getname_np(pthread_self(), thread_name, sizeof(thread_name));
-#endif
+#    endif
                 if (thread_name_result == 0 && strlen(thread_name) > 0)
                     builder.appendff(" {}", thread_name);
                 else
                     builder.append(" Thread"sv);
+#endif
                 builder.appendff("({})", thread_id);
             }
             if (colorize)

@@ -8,6 +8,9 @@
 
 #include <AK/Platform.h>
 
+#include <cmath>
+#include <limits>
+
 using u64 = __UINT64_TYPE__;
 using u32 = __UINT32_TYPE__;
 using u16 = __UINT16_TYPE__;
@@ -17,8 +20,43 @@ using i32 = __INT32_TYPE__;
 using i16 = __INT16_TYPE__;
 using i8 = __INT8_TYPE__;
 
+#if defined(__FLT16_MANT_DIG__)
 using f16 = _Float16;
 static_assert(__FLT16_MANT_DIG__ == 11 && __FLT16_MAX_EXP__ == 16);
+#else
+// Some targets have no 16-bit float type. Emscripten's wasm32 is one of them: it has neither the
+// type nor the instructions. The engine's Float16Array needs the type anyway, so this holds the
+// bits of the number, and converts them to double where the number is used.
+struct f16 {
+    u16 bits;
+
+    constexpr f16() = default;
+    constexpr explicit f16(u16 bits)
+        : bits(bits)
+    {
+    }
+
+    inline operator double() const
+    {
+        u32 const exponent = (bits >> 10) & 0x1f;
+        u32 const mantissa = bits & 0x3ff;
+
+        double value;
+        if (exponent == 0) {
+            // A zero, or a subnormal number, which has no exponent of its own.
+            value = std::ldexp(static_cast<double>(mantissa), -24);
+        } else if (exponent == 31) {
+            // An infinity, or a NaN.
+            value = mantissa == 0 ? std::numeric_limits<double>::infinity() : std::numeric_limits<double>::quiet_NaN();
+        } else {
+            // A normal number, which has an implicit leading one.
+            value = std::ldexp(static_cast<double>(1024 + mantissa), static_cast<int>(exponent) - 25);
+        }
+
+        return (bits & 0x8000) != 0 ? -value : value;
+    }
+};
+#endif
 
 using f32 = float;
 static_assert(__FLT_MANT_DIG__ == 24 && __FLT_MAX_EXP__ == 128);
