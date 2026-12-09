@@ -1,0 +1,13 @@
+{
+  "name": "ladybird-wasm-deps",
+  "version": "1.0.0",
+  "description": "The dependencies of the WebAssembly build of Ladybird's engine",
+  "dependencies": [
+    "fast-float",
+    "icu",
+    "llvm-libc",
+    "mimalloc",
+    "simdutf",
+    "zmij"
+  ]
+}

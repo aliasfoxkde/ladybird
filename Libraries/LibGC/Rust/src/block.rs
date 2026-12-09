@@ -80,7 +80,13 @@ pub struct BlockDescriptor {
     /// For a later block of a large cell, how many blocks after the first one it is. Read atomically, as is the kind.
     pub head_distance: u32,
     /// Rounds the descriptor up to 256 bytes, four whole cache lines in the table.
+    ///
+    /// The fields before it are smaller on a target whose pointers are four bytes wide, so the padding
+    /// is larger there, to keep the descriptor the same size everywhere.
+    #[cfg(target_pointer_width = "64")]
     pub reserved2: [u8; 24],
+    #[cfg(target_pointer_width = "32")]
+    pub reserved2: [u8; 32],
 }
 
 /// The kinds of block, see BlockDescriptor::kind. A block of cells of one size, or no block at all.

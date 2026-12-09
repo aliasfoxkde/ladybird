@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ladybird — WebAssembly</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+    <h1>Ladybird <span>WebAssembly</span></h1>
+    <p class="status" id="status">Loading the engine…</p>
+</header>
+
+<main>
+    <section class="panel">
+        <h2>JavaScript</h2>
+        <p class="hint">The engine of the browser, compiled to WebAssembly, running in this page.</p>
+        <textarea id="source" spellcheck="false" autocomplete="off" aria-label="JavaScript to evaluate"></textarea>
+        <div class="actions">
+            <button id="run" type="button" disabled>Run</button>
+            <span class="hint">Ctrl+Enter runs the source.</span>
+        </div>
+    </section>
+
+    <section class="panel">
+        <h2>Result</h2>
+        <pre id="output" aria-live="polite"></pre>
+    </section>
+</main>
+
+<footer>
+    <p>This is a build of Ladybird's engine, not of the browser: it has no window system, no network
+       stack, and no page of its own. The <a href="https://ladybird.org">browser</a> is a different
+       program that uses the same engine.</p>
+</footer>
+
+<script src="ladybird-wasm.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

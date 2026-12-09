@@ -1,0 +1,82 @@
+name: WebAssembly Build
+
+# Builds the engine of the browser for WebAssembly, and publishes the page that runs it to the
+# GitHub Pages of the repository.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'Meta/CMake/wasm/**'
+      - 'Web/**'
+      - '.github/workflows/web-wasm.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  Build:
+    runs-on: ubuntu-24.04
+    env:
+      EMSDK: /opt/emsdk
+      VCPKG_ROOT: /opt/vcpkg
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install the Emscripten SDK
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "${EMSDK}"
+          "${EMSDK}/emsdk" install latest
+          "${EMSDK}/emsdk" activate latest
+          echo "EMSDK_PYTHON=${EMSDK}/upstream/emscripten/py3/bin/python3" >> "$GITHUB_ENV"
+
+      - name: Install vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "${VCPKG_ROOT}"
+          "${VCPKG_ROOT}/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_INSTALLATION_ROOT=${VCPKG_ROOT}" >> "$GITHUB_ENV"
+
+      - name: Install the Rust target
+        run: |
+          rustup target add wasm32-unknown-emscripten
+          rustc --version
+          cargo --version
+
+      - name: Install the tools that shrink the page
+        run: |
+          npm install --global binaryen terser
+          wasm-opt --version
+          terser --version
+
+      - name: Configure the build
+        run: |
+          source "${EMSDK}/emsdk_env.sh" > /dev/null 2>&1
+          cmake -S Meta/CMake/wasm -B Build/wasm \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/Meta/CMake/wasm/emscripten.toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVCPKG_TARGET_TRIPLELET=wasm32-emscripten \
+            -DVCPKG_MANIFEST_DIR="$PWD/Meta/CMake/wasm"
+
+      - name: Build the module
+        run: cmake --build Build/wasm --parallel 4
+
+      - name: Package the page
+        run: Meta/CMake/wasm/package.sh Build/wasm Build/wasm/site
+
+      - name: Verify the module
+        run: node Meta/CMake/wasm/verify.mjs Build/wasm/site
+
+      - name: Upload the page
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ladybird-web-wasm
+          path: Build/wasm/site
+
+# The Pages of the repository are published from the gh-pages branch, which the legacy build of
+# Pages serves. Meta/CMake/wasm/deploy.sh writes the page into that branch.
