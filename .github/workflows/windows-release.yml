@@ -62,23 +62,31 @@ jobs:
       - name: Put python3 and the LLVM tools on the PATH
         shell: pwsh
         run: |
-          # The setup action runs python3, and the runner only has python.
-          $python = $null
-          if (Get-Command python -ErrorAction SilentlyContinue) {
-            $python = (Get-Command python).Source
-          }
-          elseif (Get-Command py -ErrorAction SilentlyContinue) {
-            $python = (& py -3 -c "import sys; print(sys.executable)").Trim()
-          }
-          if (-not $python) {
-            throw "The runner has no Python interpreter."
-          }
+          # The setup action runs python3, and the runner may only have python.
+          if (-not (Get-Command python3 -ErrorAction SilentlyContinue)) {
+            $python = $null
+            if (Get-Command python -ErrorAction SilentlyContinue) {
+              $python = (Get-Command python).Source
+            }
+            elseif (Get-Command py -ErrorAction SilentlyContinue) {
+              $python = (& py -3 -c "import sys; print(sys.executable)").Trim()
+            }
+            if (-not $python) {
+              throw "The runner has no Python interpreter."
+            }
 
-          # The copy has to be next to the interpreter, because it needs the DLLs of that directory.
-          $directory = Split-Path -Parent $python
-          Copy-Item $python (Join-Path $directory "python3.exe") -Force
-          "$directory" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          "python3 is $directory\python3.exe."
+            # The copy has to be next to the interpreter, because it needs the DLLs of that directory.
+            $directory = Split-Path -Parent $python
+            $target = Join-Path $directory "python3.exe"
+            if (-not (Test-Path $target)) {
+              Copy-Item $python $target
+            }
+            "$directory" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+            "python3 is $target."
+          }
+          else {
+            "The runner has python3 already: $((Get-Command python3).Source)."
+          }
 
           # The LLVM tools of the runner are newer than the ones the setup action would install.
           $llvm = "C:\Program Files\LLVM\bin"
@@ -112,6 +120,15 @@ jobs:
         with:
           path: Build/vcpkg-release
           key: ${{ steps.vcpkg-checkout.outputs.cache-primary-key }}
+
+      # The runner points VCPKG_ROOT at the vcpkg of Visual Studio, which is not the version the manifest
+      # of the repository is written for. The build uses the checkout of the setup action instead.
+      - name: Point vcpkg at the checkout of the repository
+        shell: pwsh
+        run: |
+          "VCPKG_ROOT=${{ github.workspace }}\Build\vcpkg-release" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_INSTALLATION_ROOT=${{ github.workspace }}\Build\vcpkg-release" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "The build uses the vcpkg of the checkout of the repository."
 
       - name: Restore the build tree
         id: build-tree
