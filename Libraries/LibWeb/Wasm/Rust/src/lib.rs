@@ -10,7 +10,14 @@
 //! `Libraries/LibWeb/HTML/Parser/Rust`, which is the tokenizer and the tree builder of the engine,
 //! and it builds into the DOM of `dom`, which is enough to show the tree it made.
 
+#[path = "../../../../RustDemangle.rs"]
+mod rust_demangle;
+
+#[path = "../../../../RustPanic.rs"]
+mod rust_panic;
+
 mod dom;
+mod known_names;
 
 use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::parser::{RunResult, TreeConstruction};
@@ -114,6 +121,7 @@ pub fn parse_html_json(html: &str) -> String {
 
 /// Parses HTML, the way the browser of the engine does, and returns the tree it built.
 pub fn parse_html(html: &str) -> dom::ParseResult {
+    known_names::init_known_names();
     dom::begin_parse();
 
     let code_units: Vec<u16> = html.encode_utf16().collect();

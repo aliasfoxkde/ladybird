@@ -9,6 +9,7 @@ crate-type = ["staticlib"]
 [dependencies]
 ak = { path = "../../../../AK/Rust" }
 libweb_html_tokenizer = { path = "../../HTML/Parser/Rust" }
+rustc-demangle = "0.1"
 
 [lints]
 workspace = true
