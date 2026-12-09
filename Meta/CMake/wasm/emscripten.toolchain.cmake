@@ -20,7 +20,7 @@ include("$ENV{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake
 set(VCPKG_TARGET_TRIPLELET "wasm32-emscripten" CACHE STRING "The triplet the dependencies build for")
 set(VCPKG_MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE PATH "The manifest of the dependencies")
 set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_LIST_DIR}/../vcpkg/overlay-ports" CACHE STRING "The ports the repository overrides")
-set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "${VCPKG_ROOT_DIR}/scripts/toolchains/emscripten.cmake" CACHE STRING "The toolchain vcpkg chains")
+set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/toolchains/emscripten.cmake" CACHE STRING "The toolchain vcpkg chains" FORCE)
 set(VCPKG_MANIFEST_FEATURES "" CACHE STRING "The features of the manifest")
 
 include("$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")

@@ -4,6 +4,8 @@
 #     medium-pages.diff makes the pages of medium blocks (8 KiB to 64 KiB) 128 KiB instead of 512 KiB, which holds as
 #     few as 2 blocks. One live block keeps its whole page, so smaller pages leave less memory stranded between live
 #     blocks. Blocks up to 64 KiB still come from these pages rather than from pages of their own.
+#     emscripten-entropy.diff includes <unistd.h> in the Emscripten primitives, which declare getentropy. The file is
+#     only compiled for Emscripten, so the patch changes nothing for the other targets.
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO microsoft/mimalloc
@@ -13,6 +15,7 @@ vcpkg_from_github(
     PATCHES
         pkgconfig-cxx.diff
         medium-pages.diff
+        emscripten-entropy.diff
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

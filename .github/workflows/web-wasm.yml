@@ -1,7 +1,6 @@
 name: WebAssembly Build
 
-# Builds the engine of the browser for WebAssembly, and publishes the page that runs it to the
-# GitHub Pages of the repository.
+# Builds the core libraries of the engine for WebAssembly, and makes the page that runs them.
 
 on:
   workflow_dispatch:
@@ -9,7 +8,12 @@ on:
     branches: [master]
     paths:
       - 'Meta/CMake/wasm/**'
+      - 'Meta/CMake/rust_crate.cmake'
+      - 'Meta/CMake/vcpkg/overlay-ports/mimalloc/**'
+      - 'AK/**'
+      - 'Libraries/LibTextCodec/**'
       - 'Web/**'
+      - 'Documentation/WebAssemblyBuild.md'
       - '.github/workflows/web-wasm.yml'
 
 permissions:
@@ -34,7 +38,6 @@ jobs:
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "${EMSDK}"
           "${EMSDK}/emsdk" install latest
           "${EMSDK}/emsdk" activate latest
-          echo "EMSDK_PYTHON=${EMSDK}/upstream/emscripten/py3/bin/python3" >> "$GITHUB_ENV"
 
       - name: Install vcpkg
         run: |

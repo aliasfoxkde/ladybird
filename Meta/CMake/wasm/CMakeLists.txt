@@ -15,12 +15,15 @@ cmake_minimum_required(VERSION 3.25)
 
 project(ladybird-wasm C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-set(LADYBIRD_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
+set(LADYBIRD_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../..")
+
+# This project is not rooted at the root of the repository, so the Rust crates take their toolchain from there.
+set(RUST_TOOLCHAIN_FILE "${LADYBIRD_SOURCE_DIR}/rust-toolchain.toml")
 
 include("${LADYBIRD_SOURCE_DIR}/Meta/CMake/rust_crate.cmake")
 
@@ -39,31 +42,36 @@ find_path(LLVM_LIBC_INCLUDE_DIR NAMES llvm-libc/shared/math.h REQUIRED)
 find_package(mimalloc CONFIG REQUIRED)
 find_package(Threads REQUIRED)
 
+# The dependencies the libraries of the engine link.
+find_package(FastFloat CONFIG REQUIRED)
+find_package(ICU 78.3 EXACT REQUIRED COMPONENTS data i18n uc)
+find_package(simdutf CONFIG REQUIRED)
+find_package(zmij CONFIG REQUIRED)
+
 include_directories(${LADYBIRD_SOURCE_DIR})
 include_directories(${LADYBIRD_SOURCE_DIR}/Libraries)
 include_directories(${LADYBIRD_SOURCE_DIR}/Services)
 include_directories(${CMAKE_BINARY_DIR})
 include_directories(${CMAKE_BINARY_DIR}/Libraries)
 
-# The libraries of the engine. The browser itself adds many more to this list: the graphics, the
-# networking, and the audio of the browser are not part of a page.
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/AK" ak)
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibCore" LibCore)
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibGC" LibGC)
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibSyntax" LibSyntax)
+# The libraries of the engine that a page can hold. The JavaScript runtime of the browser is not among
+# them: its interpreter needs 64-bit registers and instructions, which a WebAssembly module in a browser
+# does not have. See Documentation/WebAssemblyBuild.md.
+add_subdirectory("${LADYBIRD_SOURCE_DIR}/AK" AK)
 add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibTextCodec" LibTextCodec)
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibUnicode" LibUnicode)
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibThreading" LibThreading)
-add_subdirectory("${LADYBIRD_SOURCE_DIR}/Libraries/LibJS" LibJS)
 
 # The module the page loads. Its exports are the C API of main.cpp.
-add_executable(ladybird-wasm main.cpp)
-target_link_libraries(ladybird-wasm PRIVATE LibJS LibJSHeaders LibGC LibCore LibUnicode LibTextCodec LibSyntax AK)
+#
+# emmalloc.cpp is the allocator that mimalloc uses on Emscripten, which the release of mimalloc that the repository
+# builds does not have.
+add_executable(ladybird-wasm main.cpp emmalloc.cpp)
+target_link_libraries(ladybird-wasm PRIVATE LibTextCodec AK)
 target_include_directories(ladybird-wasm PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 
 set(LADYBIRD_WASM_EXPORTS
     "_ladybird_wasm_version"
-    "_ladybird_wasm_eval_js"
+    "_ladybird_wasm_json_parse"
+    "_ladybird_wasm_text_decode"
     "_ladybird_wasm_free"
     "_malloc"
     "_free"
@@ -73,16 +81,21 @@ string(REPLACE ";" "," LADYBIRD_WASM_EXPORTS_COMMA "${LADYBIRD_WASM_EXPORTS}")
 
 target_link_options(ladybird-wasm PRIVATE
     "LINKER:--export=__wasm_call_ctors"
-    "LINKER:-sEXPORTED_FUNCTIONS=${LADYBIRD_WASM_EXPORTS_COMMA}"
-    "LINKER:-sALLOW_MEMORY_GROWTH=1"
-    "LINKER:-sMODULARIZE=1"
-    "LINKER:-sEXPORT_NAME=createLadybirdModule"
-    "LINKER:-sENVIRONMENT=web"
-    "LINKER:-sFILESYSTEM=0"
-    "LINKER:-sSTACK_SIZE=1048576"
-    "LINKER:--closure=0"
     "LINKER:--no-entry"
     "LINKER:--strip-debug"
+    # The settings of Emscripten go to its compiler, which passes them on to the linker.
+    "-sEXPORTED_FUNCTIONS=${LADYBIRD_WASM_EXPORTS_COMMA}"
+    "-sALLOW_MEMORY_GROWTH=1"
+    "-sMODULARIZE=1"
+    "-sEXPORT_NAME=createLadybirdModule"
+    # The module runs in a page, and in Node, which is where the acceptance check runs it.
+    "-sENVIRONMENT=web,node"
+    # The page reads the bytes the module returns, and writes the bytes it passes, in the memory of the
+    # module. It needs the view of that memory for it.
+    "-sEXPORTED_RUNTIME_METHODS=HEAPU8"
+    "-sFILESYSTEM=0"
+    "-sSTACK_SIZE=1048576"
+    "--closure=0"
 )
 
 set_target_properties(ladybird-wasm PROPERTIES
@@ -95,7 +108,7 @@ set_target_properties(ladybird-wasm PROPERTIES
 # module with a relative path.
 add_custom_command(TARGET ladybird-wasm POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_LIST_DIR}/../../../Web"
+        "${LADYBIRD_SOURCE_DIR}/Web"
         "$<TARGET_FILE_DIR:ladybird-wasm>"
     COMMENT "Copying the page next to the module"
 )

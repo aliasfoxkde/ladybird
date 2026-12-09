@@ -6,6 +6,7 @@ If you have any questions that are not answered here or in the [FAQ](FAQ.md), yo
 ## Building and Running
 * [Build Instructions](BuildInstructionsLadybird.md)
 * [Advanced Build Instructions](AdvancedBuildInstructions.md)
+* [WebAssembly Build](WebAssemblyBuild.md)
 * [Troubleshooting](Troubleshooting.md)
 * [Testing](Testing.md)
 * [Profiling the Build](BuildProfilingInstructions.md)

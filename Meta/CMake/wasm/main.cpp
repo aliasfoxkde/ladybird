@@ -4,21 +4,22 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-// The C API of the WebAssembly module of the engine. The page in Web/ loads the module and calls
-// these functions; nothing else of the engine is exposed to the page.
+// The C API of the WebAssembly module of Ladybird's core libraries. The page in Web/ loads the module
+// and calls these functions; nothing else of the engine is exposed to the page.
+//
+// The module holds Ladybird's own libraries, not a browser: the JavaScript runtime of the browser needs
+// 64-bit registers and instructions, which a WebAssembly module in a browser does not have yet. See
+// Documentation/WebAssemblyBuild.md.
 
+#include <AK/ByteString.h>
 #include <AK/Format.h>
+#include <AK/JsonParser.h>
+#include <AK/JsonValue.h>
 #include <AK/String.h>
+#include <AK/StringBuilder.h>
 #include <AK/StringView.h>
-#include <AK/Utf16String.h>
-#include <AK/Utf16StringBuilder.h>
-#include <AK/Utf16View.h>
-#include <LibJS/Runtime/ExecutionContext.h>
-#include <LibJS/Runtime/GlobalObject.h>
-#include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/Value.h>
-#include <LibJS/Runtime/VM.h>
-#include <LibJS/Script.h>
+#include <AK/Try.h>
+#include <LibTextCodec/Decoder.h>
 
 #include <emscripten/emscripten.h>
 
@@ -29,106 +30,93 @@ namespace {
 
 using namespace AK;
 
-// The engine of the module. It is created once, when the page calls into the module for the first
-// time, and it keeps whatever the page has evaluated so far.
-struct Engine {
-    JS::NonnullRefPtr<JS::VM> vm;
-    JS::NonnullOwnPtr<JS::ExecutionContext> execution_context;
-
-    Engine()
-        : vm(JS::VM::create())
-        , execution_context(JS::create_simple_execution_context<JS::GlobalObject>(*vm))
-    {
-    }
-
-    JS::Realm& realm() { return *execution_context->realm(); }
-};
-
-static Engine& engine()
+// The bytes the page passes. Their count is given, because the bytes of a text encoding may hold a
+// NUL, which a NUL-terminated string cannot.
+static StringView bytes_view(char const* bytes, size_t length)
 {
-    static Engine engine;
-    return engine;
+    return StringView { bytes, length };
 }
 
-// The JSON of the result of an evaluation.
-static char const* return_json(Utf16String json)
+// The name of an encoding, which the page passes as a NUL-terminated string.
+static StringView name_view(char const* name)
+{
+    return StringView { name, strlen(name) };
+}
+
+// The JSON of a result, which the page reads.
+static char const* return_json(String const& json)
 {
     // The page frees the string with ladybird_wasm_free().
-    auto utf8 = json.to_utf8();
-    auto* bytes = static_cast<char*>(calloc(1, utf8.length() + 1));
+    auto view = json.bytes_as_string_view();
+    auto* bytes = static_cast<char*>(calloc(1, view.length() + 1));
     if (!bytes)
         return nullptr;
-    memcpy(bytes, utf8.characters_without_null_termination(), utf8.length());
+    memcpy(bytes, view.characters_without_null_termination(), view.length());
     return bytes;
 }
 
-static char const* return_ok(Utf16View value)
+static char const* return_ok(StringView value)
 {
-    Utf16StringBuilder builder;
-    builder.append(R"({"ok":true,"value":)"_utf16);
-    builder.append_quoted_escaped_for_json(value);
-    builder.append("}"_utf16);
-    return return_json(builder.to_string());
+    StringBuilder builder;
+    builder.append("{\"ok\":true,\"value\":\""sv);
+    builder.append_escaped_for_json(value);
+    builder.append("\"}"sv);
+    return return_json(builder.to_string_without_validation());
 }
 
-static char const* return_error(Utf16View message)
+static char const* return_error(StringView message)
 {
-    Utf16StringBuilder builder;
-    builder.append(R"({"ok":false,"error":)"_utf16);
-    builder.append_quoted_escaped_for_json(message);
-    builder.append("}"_utf16);
-    return return_json(builder.to_string());
+    StringBuilder builder;
+    builder.append("{\"ok\":false,\"error\":\""sv);
+    builder.append_escaped_for_json(message);
+    builder.append("\"}"sv);
+    return return_json(builder.to_string_without_validation());
 }
 
 } // namespace
 
 extern "C" {
 
-// The version of the engine, which the page shows.
+// The version of the module, which the page shows.
 EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_version()
 {
     return "Ladybird WebAssembly";
 }
 
-// Evaluates JavaScript in the engine, and returns the JSON of the result.
+// Parses the JSON in `text`, which is `length` bytes of UTF-8, and returns it as the page reads it.
 //
-// The source is UTF-8, and NUL-terminated. The result is a JSON object with an "ok" member, which
-// tells whether the evaluation succeeded. A successful evaluation has a "value" member, which is
-// the result of the evaluation as a string. A failed one has an "error" member, which is the
-// message of the error.
-EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_eval_js(char const* source)
+// The result is a JSON object with an "ok" member, which tells whether the parsing succeeded. A
+// successful parsing has a "value" member, which is the JSON that was parsed. A failed one has an
+// "error" member, which is the message of the error.
+EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_json_parse(char const* text, size_t length)
 {
-    auto& engine = ::engine();
-    auto& vm = *engine.vm;
+    auto json = JsonParser::parse(bytes_view(text, length));
+    if (json.is_error())
+        return return_error(json.error().string_literal());
+    auto serialized = json.value().serialized();
+    return return_ok(serialized);
+}
 
-    auto source_text = Utf16String::from_utf8(StringView { source });
-
-    auto script = JS::Script::parse(source_text, engine.realm(), "console.js"sv);
-    if (script.is_error()) {
-        Utf16StringBuilder message;
-        message.append("SyntaxError: "_utf16);
-        bool first = true;
-        for (auto const& error : script.error()) {
-            if (!first)
-                message.append("; "_utf16);
-            first = false;
-            message.append(error.message);
-        }
-        return return_error(message.to_string());
+// Decodes the `length` bytes in `text` with the encoding `encoding`, and returns the text as UTF-8.
+//
+// The encoding is the name of one, such as "windows-1252" or "utf-16le". The result is a JSON object
+// with an "ok" member, which tells whether the decoding succeeded. A successful decoding has a "value"
+// member, which is the decoded text. A failed one has an "error" member, which is the message of the
+// error.
+EMSCRIPTEN_KEEPALIVE char const* ladybird_wasm_text_decode(char const* text, size_t length, char const* encoding)
+{
+    auto decoder = TextCodec::decoder_for(name_view(encoding));
+    if (!decoder.has_value()) {
+        auto message = MUST(String::formatted("There is no decoder for '{}'.", encoding));
+        return return_error(message);
     }
 
-    auto completion = vm.run(*script.value());
-    if (completion.is_throw_completion()) {
-        auto thrown = completion.release_error().release_value();
-        if (auto message = thrown.to_utf16_string(vm); message.is_value())
-            return return_error(message.value());
-        return return_error("Uncaught error"_utf16);
-    }
-
-    auto value = completion.release_value();
-    if (auto text = value.to_utf16_string(vm); text.is_value())
-        return return_ok(text.value());
-    return return_error("Uncaught error"_utf16);
+    auto bytes = ByteString { text, length }.to_byte_buffer();
+    auto decoded = decoder.value().to_utf8(bytes);
+    if (decoded.is_error())
+        return return_error(decoded.error().string_literal());
+    auto text_out = decoded.value();
+    return return_ok(text_out);
 }
 
 // Frees a string that the module returned.

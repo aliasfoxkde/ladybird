@@ -26,6 +26,9 @@ cp "${source_dir}/index.html" "${source_dir}/style.css" "${source_dir}/app.js" "
 
 # The optimizer of the WebAssembly binary. It shrinks the module and takes the names and the
 # locations of the functions and the sources out of it.
+#
+# The features the module uses are named, because the optimizer rejects a module that uses a feature
+# it does not know to be allowed.
 if command -v wasm-opt > /dev/null 2>&1; then
     wasm-opt "${output_dir}/ladybird-wasm.wasm" \
         -Oz \
@@ -34,19 +37,28 @@ if command -v wasm-opt > /dev/null 2>&1; then
         --strip-target-features \
         --vacuum \
         --enable-bulk-memory \
+        --enable-exception-handling \
         --enable-nontrapping-float-to-int \
+        --enable-sign-ext \
+        --enable-mutable-globals \
+        --enable-multivalue \
+        --enable-reference-types \
         -o "${output_dir}/ladybird-wasm.wasm"
     echo "Optimized the module."
 else
     echo "wasm-opt is not installed. The module is not optimized." >&2
 fi
 
-# The minifier of the JavaScript of the page.
+# The minifier of the JavaScript. It minifies the script of the page, and the loader of the module.
+#
+# The names at the top level are left alone, because the page calls createLadybirdModule(), which the
+# loader exports under that name.
 if command -v terser > /dev/null 2>&1; then
     terser "${output_dir}/app.js" --compress --mangle --output "${output_dir}/app.js"
-    echo "Minified the script of the page."
+    terser "${output_dir}/ladybird-wasm.js" --compress --mangle --output "${output_dir}/ladybird-wasm.js"
+    echo "Minified the scripts."
 else
-    echo "terser is not installed. The script of the page is not minified." >&2
+    echo "terser is not installed. The scripts are not minified." >&2
 fi
 
 # The compressed copies of the files. A server that is configured to serve them picks the copy that

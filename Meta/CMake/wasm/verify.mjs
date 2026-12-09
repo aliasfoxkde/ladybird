@@ -1,80 +1,104 @@
-// Verifies that the module of the WebAssembly build loads, and that it evaluates JavaScript.
+// The acceptance check of the WebAssembly module.
 //
 //     node Meta/CMake/wasm/verify.mjs <directory-with-the-module>
 //
-// The module is built for a browser, so it is loaded here the way a browser loads it: the script is
-// run, and the module it defines is given the binary of the WebAssembly, so that it does not have
-// to fetch it.
+// It loads the module the way the page does, and checks that the functions the page calls work.
 
-import { readFile } from "node:fs/promises";
-import { resolve, dirname, join } from "node:path";
-import { runInThisContext } from "node:vm";
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
 
-const directory = resolve(process.argv[2] ?? "Build/wasm/site");
-const script_path = join(directory, "ladybird-wasm.js");
-const binary_path = join(directory, "ladybird-wasm.wasm");
+const directory = resolve(process.argv[2] ?? 'Build/wasm');
 
-const source = await readFile(script_path, "utf8");
-runInThisContext(source, { filename: script_path });
-
-if (typeof createLadybirdModule !== "function")
-    throw new Error(`${script_path} does not define createLadybirdModule.`);
-
-const wasmBinary = await readFile(binary_path);
-const engine = await createLadybirdModule({ wasmBinary });
+const require = createRequire(import.meta.url);
+const createModule = require(join(directory, 'ladybird-wasm.js'));
+const wasmBinary = await readFile(join(directory, 'ladybird-wasm.wasm'));
+const module = await createModule({ wasmBinary });
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
-function evaluate(code) {
-    const bytes = encoder.encode(code + "\0");
-    const pointer = engine._malloc(bytes.length);
-    engine.HEAPU8.set(bytes, pointer);
-    const result_pointer = engine.ladybird_wasm_eval_js(pointer);
-    engine._free(pointer);
-
-    let end = result_pointer;
-    while (engine.HEAPU8[end] !== 0)
-        ++end;
-    const json = decoder.decode(engine.HEAPU8.subarray(result_pointer, end));
-    engine.ladybird_wasm_free(result_pointer);
-    return JSON.parse(json);
+// Writes the bytes into the memory of the module, and returns the address of them.
+function writeBytes(bytes) {
+    const pointer = module._malloc(bytes.length + 1);
+    module.HEAPU8.set(bytes, pointer);
+    module.HEAPU8[pointer + bytes.length] = 0;
+    return pointer;
 }
 
-const cases = [
-    ["1 + 1", { ok: true, value: "2" }],
-    ["'Ladybird'.toUpperCase()", { ok: true, value: "LADYBIRD" }],
-    ["[1, 2, 3].map(n => n * n).join(' ')", { ok: true, value: "1 4 9" }],
-];
-
-let failed = false;
-for (const [code, expected] of cases) {
-    const result = evaluate(code);
-    const matches = result.ok === expected.ok && result.value === expected.value;
-    console.log(`${matches ? "ok  " : "FAIL"} ${code} => ${JSON.stringify(result)}`);
-    if (!matches)
-        failed = true;
+// Reads the string at an address in the memory of the module.
+function readString(pointer) {
+    if (!pointer)
+        throw new Error('the module returned no string');
+    const bytes = module.HEAPU8;
+    let end = pointer;
+    while (bytes[end] !== 0)
+        end += 1;
+    return new TextDecoder().decode(bytes.subarray(pointer, end));
 }
 
-// An evaluation that throws has to report the error, and not crash the module.
-const thrown = evaluate("throw new Error('boom')");
-if (thrown.ok !== false || !thrown.error.includes("boom")) {
-    console.log(`FAIL throw new Error('boom') => ${JSON.stringify(thrown)}`);
-    failed = true;
-} else {
-    console.log(`ok   throw new Error('boom') => ${JSON.stringify(thrown)}`);
+// Calls a function of the module, and returns the JSON it returned. The addresses are freed
+// afterwards, and the counts of bytes are not.
+function call(name, arguments_, addresses) {
+    const resultPointer = module[`_${name}`](...arguments_);
+    const result = JSON.parse(readString(resultPointer));
+    module._ladybird_wasm_free(resultPointer);
+    for (const address of addresses)
+        module._free(address);
+    return result;
 }
 
-// The module keeps what it evaluated, so that the page can keep the state of the engine.
-const state = evaluate("globalThis.counter = (globalThis.counter ?? 0) + 1; globalThis.counter");
-if (state.value !== "1") {
-    console.log(`FAIL the state of the engine was not kept => ${JSON.stringify(state)}`);
-    failed = true;
+let failures = 0;
+
+function check(description, condition, detail) {
+    if (condition) {
+        console.log(`ok - ${description}`);
+    } else {
+        failures += 1;
+        console.error(`not ok - ${description}${detail ? `: ${detail}` : ''}`);
+    }
 }
 
-if (failed) {
-    console.error("The module did not pass the verification.");
+const version = readString(module._ladybird_wasm_version());
+check('the module has a version', version.length > 0, version);
+check('the version is Ladybird’s', version.includes('Ladybird'), version);
+
+// The text is a count of bytes, and a NUL-terminated string.
+function parseJson(text) {
+    const bytes = encoder.encode(text);
+    const address = writeBytes(bytes);
+    return call('ladybird_wasm_json_parse', [address, bytes.length], [address]);
+}
+
+// The bytes are a count of bytes, and the encoding is a NUL-terminated string.
+function decodeText(bytes, encoding) {
+    const address = writeBytes(bytes);
+    const encodingAddress = writeBytes(encoder.encode(encoding));
+    return call('ladybird_wasm_text_decode', [address, bytes.length, encodingAddress], [address, encodingAddress]);
+}
+
+const json = parseJson('{"a":1,"b":[true,null,2.5],"c":{"d":"e"}}');
+check('the module parses JSON', json.ok === true, JSON.stringify(json));
+check('the parsed JSON keeps its members', json.value.includes('"a"') && json.value.includes('2.5'), json.value);
+
+const badJson = parseJson('not json at all');
+check('the module rejects JSON that is not JSON', badJson.ok === false, JSON.stringify(badJson));
+check('the rejection has a message', typeof badJson.error === 'string' && badJson.error.length > 0, JSON.stringify(badJson));
+
+// The bytes of "Hi" in UTF-16LE.
+const decoded = decodeText(new Uint8Array([0x48, 0x00, 0x69, 0x00]), 'utf-16le');
+check('the module decodes text', decoded.ok === true, JSON.stringify(decoded));
+check('the decoded text is right', decoded.value === 'Hi', JSON.stringify(decoded));
+
+// The byte 0xE9 is "é" in ISO-8859-1.
+const decodedLatin1 = decodeText(new Uint8Array([0x48, 0xE9, 0x69]), 'iso-8859-1');
+check('the module decodes single-byte text', decodedLatin1.ok === true, JSON.stringify(decodedLatin1));
+check('the decoded single-byte text is right', decodedLatin1.value === 'Héi', JSON.stringify(decodedLatin1));
+
+const unknown = decodeText(encoder.encode('Hi'), 'no-such-encoding');
+check('the module rejects an encoding it does not have', unknown.ok === false, JSON.stringify(unknown));
+
+if (failures > 0) {
+    console.error(`${failures} check(s) failed.`);
     process.exit(1);
 }
-
-console.log("The module loads and evaluates JavaScript.");
+console.log('All checks passed.');

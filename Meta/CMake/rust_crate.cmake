@@ -4,6 +4,12 @@ set_property(GLOBAL PROPERTY JOB_POOLS "${JOB_POOLS};cargo=1")
 find_program(RUST_CARGO cargo REQUIRED)
 find_program(RUST_RUSTC rustc REQUIRED)
 
+# The toolchain the Rust crates build with. A project that is not rooted at the root of the repository, such as the
+# WebAssembly build of the engine, points this at the file of the repository.
+if (NOT DEFINED RUST_TOOLCHAIN_FILE)
+    set(RUST_TOOLCHAIN_FILE "${CMAKE_SOURCE_DIR}/rust-toolchain.toml")
+endif()
+
 if (NOT DEFINED RUSTC_WRAPPER)
     set(RUSTC_WRAPPER "$ENV{RUSTC_WRAPPER}" CACHE FILEPATH "Path to a rustc wrapper program, e.g. sccache")
 endif()
@@ -144,7 +150,7 @@ function(_rust_crate_build_command)
                 ${cargo_common_flags}
         DEPENDS "${manifest_path}"
             "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
-            "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+            "${RUST_RUSTC}" "${RUST_TOOLCHAIN_FILE}"
         DEPFILE "${ARG_DEPFILE}"
         COMMENT "Building Rust crate ${ARG_CRATE_NAME}"
         JOB_POOL cargo
@@ -303,7 +309,7 @@ function(build_rust_binary)
                 ${cargo_common_flags}
         DEPENDS "${manifest_path}"
             "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
-            "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+            "${RUST_RUSTC}" "${RUST_TOOLCHAIN_FILE}"
         DEPFILE "${depfile}"
         COMMENT "Building Rust binary ${ARG_BINARY_NAME}"
         JOB_POOL cargo
