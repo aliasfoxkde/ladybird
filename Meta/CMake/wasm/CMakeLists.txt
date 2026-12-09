@@ -80,12 +80,15 @@ function(ladybird_wasm_collect_known_names header macro prefix)
 
     set(definitions "")
     set(assignments "")
+    set(index ${LADYBIRD_WASM_KNOWN_NAME_COUNT})
     foreach (entry IN LISTS entries)
         string(REGEX MATCH "${macro}\\(([A-Za-z0-9_]+),[ \t]*\"([^\"]*)\"" matched "${entry}")
         set(identifier "${CMAKE_MATCH_1}")
         set(name "${CMAKE_MATCH_2}")
         string(APPEND definitions "::FlatPtr ${prefix}_${identifier} = 0;\n")
-        string(APPEND assignments "    ${prefix}_${identifier} = AK::Utf16FlyString::from_utf8(\"${name}\"sv).raw_identity();\n")
+        string(APPEND assignments "    s_known_names[${index}] = new AK::Utf16FlyString(AK::Utf16FlyString::from_utf8(\"${name}\"sv));\n")
+        string(APPEND assignments "    ${prefix}_${identifier} = s_known_names[${index}]->raw_identity();\n")
+        math(EXPR index "${index} + 1")
     endforeach()
 
     if (NOT definitions)
@@ -94,10 +97,12 @@ function(ladybird_wasm_collect_known_names header macro prefix)
 
     set(LADYBIRD_WASM_KNOWN_NAME_DEFINITIONS "${LADYBIRD_WASM_KNOWN_NAME_DEFINITIONS}${definitions}" PARENT_SCOPE)
     set(LADYBIRD_WASM_KNOWN_NAME_ASSIGNMENTS "${LADYBIRD_WASM_KNOWN_NAME_ASSIGNMENTS}${assignments}" PARENT_SCOPE)
+    set(LADYBIRD_WASM_KNOWN_NAME_COUNT "${index}" PARENT_SCOPE)
 endfunction()
 
 set(LADYBIRD_WASM_KNOWN_NAME_DEFINITIONS "")
 set(LADYBIRD_WASM_KNOWN_NAME_ASSIGNMENTS "")
+set(LADYBIRD_WASM_KNOWN_NAME_COUNT 0)
 
 ladybird_wasm_collect_known_names("${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/TagNames.h" "__ENUMERATE_HTML_TAG" "ladybird_html_tag_name")
 ladybird_wasm_collect_known_names("${LADYBIRD_SOURCE_DIR}/Libraries/LibWeb/HTML/AttributeNames.h" "__ENUMERATE_HTML_ATTRIBUTE" "ladybird_html_attribute_name")
@@ -121,6 +126,12 @@ using namespace AK;
 extern \"C\" {
 
 ${LADYBIRD_WASM_KNOWN_NAME_DEFINITIONS}}
+
+// The names the symbols above hold.
+//
+// The identity of a name is the address of the data that holds it, and that data is freed when the
+// last reference to it goes. The names are therefore kept for as long as the module lives.
+static AK::Utf16FlyString* s_known_names[${LADYBIRD_WASM_KNOWN_NAME_COUNT}];
 
 // Fills the symbols above with the identity of the name they hold.
 //
