@@ -1,7 +1,7 @@
 name: WebAssembly Build
 
 # Builds the libraries of the engine for WebAssembly, and makes the page that runs them. The page runs the
-# HTML parser of the engine, and shows the tree it builds.
+# HTML parser of the engine, lays the documents it parses out with its own CSS engine, and paints them.
 
 on:
   workflow_dispatch:
@@ -75,7 +75,7 @@ jobs:
       - name: Package the page
         run: Meta/CMake/wasm/package.sh Build/wasm Build/wasm/site
 
-      - name: Verify the module
+      - name: Verify the module and the page
         run: node Meta/CMake/wasm/verify.mjs Build/wasm/site
 
       - name: Upload the page

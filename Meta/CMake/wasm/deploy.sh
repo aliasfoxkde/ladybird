@@ -40,7 +40,7 @@ while IFS= read -r -d '' file; do
     jq -n --arg path "${path}" --arg sha "${blob}" \
         '{path: $path, mode: "100644", type: "blob", sha: $sha}' >> "${entries_file}"
     echo "Prepared ${path}."
-done < <(find "${site_dir}" -maxdepth 1 -type f -print0)
+done < <(find "${site_dir}" -type f -print0)
 
 # The tree of the branch, with the files of the page in it.
 jq -n --arg base "${parent}" --slurpfile entries "${entries_file}" \

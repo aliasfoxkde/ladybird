@@ -4,9 +4,10 @@
 //
 // It loads the module the way the page does, and checks that the functions the page calls work.
 
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const directory = resolve(process.argv[2] ?? 'Build/wasm');
 
@@ -128,6 +129,41 @@ check('the parser adds the body of the table', names.includes('tbody'), names.jo
 
 const empty = parseHtml('');
 check('the module parses an empty document', empty.ok === true, JSON.stringify(empty).slice(0, 200));
+
+// The page of the build, and the modules of its engine. The page is checked here, because the
+// module alone is not the build: the page is what runs it.
+const pageFiles = ['index.html', 'app.js', 'style.css', 'engine/css.js', 'engine/style.js', 'engine/layout.js', 'engine/paint.js'];
+for (const file of pageFiles) {
+    let present = false;
+    try {
+        present = (await stat(join(directory, file))).isFile();
+    } catch {
+        present = false;
+    }
+    check(`the page holds ${file}`, present);
+}
+
+// The modules of the engine of the page are loaded the way the browser loads them.
+async function loadModule(name) {
+    return await import(pathToFileURL(join(directory, 'engine', name)).href);
+}
+
+const css = await loadModule('css.js');
+check('the engine of the page parses a stylesheet', typeof css.parseStylesheet === 'function');
+
+const rules = css.parseStylesheet('p { color: red; } .x { margin: 1em } @media print { p { color: blue } }');
+check('the parser of the stylesheets reads the rules of a sheet', Array.isArray(rules.rules) && rules.rules.length >= 2, JSON.stringify(rules).slice(0, 200));
+
+const style = await loadModule('style.js');
+check('the engine of the page computes styles', typeof style.computeStyles === 'function');
+check('the engine of the page has the stylesheet of the user agent', typeof style.USER_AGENT_STYLESHEET === 'string');
+
+const layout = await loadModule('layout.js');
+check('the engine of the page lays a document out', typeof layout.layoutDocument === 'function');
+
+const paint = await loadModule('paint.js');
+check('the engine of the page paints a document', typeof paint.paint === 'function');
+check('the engine of the page finds the links of a document', typeof paint.collectLinks === 'function');
 
 if (failures > 0) {
     console.error(`${failures} check(s) failed.`);

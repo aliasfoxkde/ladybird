@@ -1,15 +1,21 @@
 # The WebAssembly build
 
 Ladybird's core libraries, and its HTML parser, can be compiled to WebAssembly, and run inside a
-page. This is what the build in `Meta/CMake/wasm` does. The page it publishes is a small browser:
-it loads a document, parses it with the HTML parser of the engine, and shows the tree the parser
-built.
+page. This is what the build in `Meta/CMake/wasm` does. The page it publishes is a browser: it loads
+a document, parses it with the HTML parser of the engine, lays it out with its own CSS engine, and
+paints it on a canvas. The tree the parser built is shown beside it, in the inspector.
 
 ## What it is, and what it is not
 
 The module of the build holds Ladybird's own libraries: its strings, its containers, its JSON
 parser, its text codecs, and the HTML tokenizer and tree builder of the engine. The page in `Web/`
 is the browser around it.
+
+The engine's own CSS engine, and its layout engine, are **not** in this build either, and cannot
+be, for the same reason: they are Rust inside the `libweb_rust` crate, which is hosted by the
+`LibWeb` and `LibGC` of the engine, and the DOM of the engine is held in `GC::Cell` objects of
+C++. The page therefore has a CSS engine of its own, in `Web/engine/`, which lays the tree the
+parser built out and paints it.
 
 The JavaScript runtime of the browser is **not** in this build, and cannot be. It needs 64-bit
 registers and instructions:
@@ -22,7 +28,8 @@ registers and instructions:
 - There is no WebAssembly target with a 64-bit register in a browser, and Rust has no `wasm64`
   target at all. (`wasm32-unknown-emscripten` is a 32-bit target.)
 
-So the page parses HTML and shows the tree, and it does not run the scripts of a document.
+So the page parses HTML, lays the document out, and paints it, and it does not run the scripts of
+a document.
 
 The libraries it compiles are:
 
@@ -107,13 +114,52 @@ The page is in `Web/`:
 | File           | What it holds                                     |
 |----------------|---------------------------------------------------|
 | `index.html`   | The chrome of the browser, the viewport, and the inspector |
-| `app.js`       | Loads the module, parses documents, and draws them |
+| `app.js`       | Loads the module, parses documents, lays them out, and paints them |
 | `style.css`    | The look of the page                              |
+| `engine/css.js`   | The parser of the stylesheets                 |
+| `engine/style.js` | The cascade, and the computed style of every element |
+| `engine/layout.js`| The box tree: the flow, the inline formatting, the tables |
+| `engine/paint.js` | The painter, which draws the box tree on a canvas |
 
 The address bar takes an address, which the page fetches, or HTML, which it parses as it is. The
-document is drawn with the tools of the browser, from the tree the parser of the engine built, so
-that the tree that is on the screen is the tree of the engine, and not the tree the browser of the
+document is drawn on a canvas of the page, from the tree the parser of the engine built, so that
+the tree that is on the screen is the tree of the engine, and not the tree the browser of the
 page built for itself.
+
+The tree of the engine is turned into a DOM of the page, which the engine of the page works on. It
+is a detached tree: it is not put into the page itself, because the page draws it, and the
+elements of the browser of the page would draw it a second time.
+
+### The engine of the page
+
+The four modules of `Web/engine/` are plain ES modules, and there is no build step for them: the
+page loads them as they are, and the minifier of `Meta/CMake/wasm/package.sh` minifies them in
+place.
+
+`css.js` parses a stylesheet into rules. It is a scanner, and it never throws: a rule it cannot
+read is skipped, and a declaration it cannot read is dropped. `@media` rules are flattened, and
+their media queries are not evaluated.
+
+`style.js` holds the cascade. It has the stylesheet of the user agent of the page, the stylesheets
+of the document, the styles of the elements, and the attributes of the elements, and it computes the
+style of every element. The shorthands are expanded when a declaration is read, so that a
+declaration of `margin` sets the four margins, and a declaration of `border` sets the widths, the
+styles, and the colors of the four sides.
+
+`layout.js` lays the tree out. It builds the box tree: the box model, the block flow with the
+collapsing of the margins, the inline formatting with the breaking of the lines and the baselines,
+the tables, the lists and their markers, the replaced elements, the positioned elements, and the
+floats. It does not do flexbox, grid, transforms, animations, or columns.
+
+`paint.js` paints the box tree. It draws the background, the borders, the text, the markers of the
+lists, the replaced elements, and the shadows of the boxes, in the order of the tree. It does not do
+gradients, and it does not clip the overflow.
+
+### A document the page may not read
+
+The module of the build has no sockets, so the page fetches a document with `fetch`, and the policy
+of the same origin decides which documents it may read. A document it may not read is shown in a
+frame of the browser of the host, and the page says so.
 
 The inspector beside the document holds the quirks mode of the document, the count of its nodes,
 the time the parse took, the errors of the parser, the outline of the tree, and the source of the
@@ -192,8 +238,8 @@ artifact.
 - **No network.** The module has no sockets. A page that wants to load something loads it with
   `fetch`, and hands the bytes to the module. The same-origin policy decides which documents the
   page may fetch.
-- **No rendering.** The module does not draw. What it computes, the page draws, with the tools of
-  the browser.
+- **No rendering in the module.** The module does not draw. The CSS engine and the layout engine
+  of the page lay the document out, and the page draws it, with the tools of the browser.
 - **32-bit pointers.** `wasm32-unknown-emscripten` has 32-bit pointers, so the libraries are built
   with the changes that 32-bit pointers need: a `f16` type of their own, a source of randomness
   from `getentropy()`, and no thread names.

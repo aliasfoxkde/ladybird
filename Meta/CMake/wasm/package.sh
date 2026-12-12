@@ -22,7 +22,9 @@ fi
 mkdir -p "${output_dir}"
 cp "${build_dir}/ladybird-wasm.js" "${output_dir}/"
 cp "${build_dir}/ladybird-wasm.wasm" "${output_dir}/"
-cp "${source_dir}/index.html" "${source_dir}/style.css" "${source_dir}/app.js" "${output_dir}/"
+
+# The page, and the modules of the engine of the page, which are in the engine/ directory of it.
+cp -r "${source_dir}/." "${output_dir}/"
 
 # The optimizer of the WebAssembly binary. It shrinks the module and takes the names and the
 # locations of the functions and the sources out of it.
@@ -54,7 +56,12 @@ fi
 # The names at the top level are left alone, because the page calls createLadybirdModule(), which the
 # loader exports under that name.
 if command -v terser > /dev/null 2>&1; then
-    terser "${output_dir}/app.js" --compress --mangle --output "${output_dir}/app.js"
+    # The script of the page is a module, so it is minified as one. The names it exports are the names
+    # the other modules import, so they are left alone.
+    terser "${output_dir}/app.js" --module --compress --mangle --output "${output_dir}/app.js"
+    for file in "${output_dir}"/engine/*.js; do
+        terser "${file}" --module --compress --output "${file}"
+    done
     terser "${output_dir}/ladybird-wasm.js" --compress --mangle --output "${output_dir}/ladybird-wasm.js"
     echo "Minified the scripts."
 else
@@ -63,10 +70,11 @@ fi
 
 # The compressed copies of the files. A server that is configured to serve them picks the copy that
 # matches what the browser says it understands.
-for file in "${output_dir}"/*; do
+for file in "${output_dir}"/* "${output_dir}"/engine/*; do
     case "${file}" in
     *.gz | *.br) continue ;;
     esac
+    [[ -f "${file}" ]] || continue
     gzip -9 -k -f "${file}"
     if command -v brotli > /dev/null 2>&1; then
         brotli -f -k -q 11 "${file}"
