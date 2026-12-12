@@ -137,50 +137,43 @@ main {
 }
 
 .viewport {
+    position: relative;
     overflow: auto;
     padding: 1.5rem;
     background: var(--bg-sunken);
 }
 
-.page {
-    max-width: 46rem;
+/* The document is painted onto the canvas, and the canvas stays in sight while the document is
+   scrolled. The spacer below it gives the area the height of the document, so that it scrolls. */
+
+#canvas {
+    position: sticky;
+    top: 0;
+    display: block;
     margin: 0 auto;
-    padding: 2rem 2.25rem;
-    background: var(--bg-raised);
+    width: 100%;
+    max-width: 46rem;
+    height: 100%;
+    min-height: 60vh;
+    background: #ffffff;
     border: 1px solid var(--line);
     border-radius: 0.6rem;
+}
+
+#spacer {
+    max-width: 46rem;
+    margin: 0 auto;
+}
+
+#external {
+    display: block;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 46rem;
     min-height: 60vh;
-}
-
-.page :is(h1, h2, h3) {
-    line-height: 1.25;
-    margin: 1.4em 0 0.5em;
-}
-
-.page :is(h1) {
-    margin-top: 0;
-}
-
-.page a {
-    color: var(--accent);
-}
-
-.page code,
-.page pre {
-    background: var(--bg-sunken);
-    border-radius: 0.3rem;
-    padding: 0.1rem 0.3rem;
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    font-size: 0.9em;
-}
-
-.page table {
-    border-collapse: collapse;
-}
-
-.page :is(td, th) {
+    background: #ffffff;
     border: 1px solid var(--line);
-    padding: 0.3rem 0.6rem;
+    border-radius: 0.6rem;
 }
 
 .page-message {

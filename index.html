@@ -28,8 +28,10 @@
 </header>
 
 <main>
-    <section class="viewport" aria-label="The document">
-        <article id="page" class="page"></article>
+    <section class="viewport" id="viewport" aria-label="The document">
+        <canvas id="canvas" tabindex="0"></canvas>
+        <div id="spacer" aria-hidden="true"></div>
+        <iframe id="external" title="A document that this page may not read" hidden></iframe>
         <p id="page-message" class="page-message"></p>
     </section>
 
@@ -61,14 +63,14 @@
 
 <footer>
     <p id="status">Loading the module…</p>
-    <p class="note">This page runs Ladybird's own HTML parser, compiled to WebAssembly. It parses the
-       document into the tree the engine's parser builds, and shows that tree. The JavaScript runtime of
-       the browser is not in this build: its interpreter is native code, and a WebAssembly module in a
-       browser has no 64-bit registers. See
+    <p class="note">This page runs Ladybird's own HTML parser, compiled to WebAssembly, and lays the
+       document out and paints it with its own CSS engine and renderer. It does not run the scripts of a
+       document: the JavaScript runtime of the browser needs 64-bit registers and instructions, which a
+       WebAssembly module in a browser does not have. See
        <a href="https://github.com/aliasfoxkde/ladybird/blob/master/Documentation/WebAssemblyBuild.md">Documentation/WebAssemblyBuild.md</a>.</p>
 </footer>
 
 <script src="ladybird-wasm.js"></script>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
